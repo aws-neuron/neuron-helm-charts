@@ -9,4 +9,10 @@ metadata:
 data:
   kernel-monitor.json: |
     {{- .Values.npd.config.kernelMonitor | nindent 4 }}
+  {{- if include "neuron-node-problem-detector-and-recovery.nodeHealthMonitoring.observerPort" . }}
+  node-health-monitor.json: |
+    {{- .Values.npd.config.nodeHealthMonitor | nindent 4 }}
+  node-health-check.sh: |
+    {{- .Files.Get "files/npd/node-health-check.sh" | nindent 4 }}
+  {{- end }}
 {{- end }}

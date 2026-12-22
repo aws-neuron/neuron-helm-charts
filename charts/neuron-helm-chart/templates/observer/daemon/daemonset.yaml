@@ -86,6 +86,7 @@ spec:
           {{- end }}
         securityContext:
           {{- toYaml .Values.observer.daemon.securityContext | nindent 10 }}
+        terminationMessagePath: {{ .Values.observer.daemon.terminationMessagePath }}
         {{- with .Values.observer.daemon.livenessProbe }}
         livenessProbe:
           {{- toYaml . | nindent 10 }}
@@ -110,6 +111,13 @@ spec:
           # (surfacing as NRT_RESOURCE) on the read-only root filesystem.
           - name: tmp
             mountPath: /tmp
+          {{- if .Values.observer.daemon.hostDev.enabled }}
+          # Live view of host device nodes, so /dev/neuronN created by a driver
+          # load after the pod started are visible (see values.yaml hostDev).
+          - name: host-dev
+            mountPath: /dev
+            readOnly: true
+          {{- end }}
           {{- with .Values.observer.daemon.extraVolumeMounts }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
@@ -125,6 +133,12 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: {{ .Values.observer.daemon.tmpSizeLimit }}
+        {{- if .Values.observer.daemon.hostDev.enabled }}
+        - name: host-dev
+          hostPath:
+            path: /dev
+            type: Directory
+        {{- end }}
         {{- with .Values.observer.daemon.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

@@ -1,3 +1,4 @@
+{{- if and .Values.devicePlugin.enabled (not .Values.draDriver.enabled) }}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -9,6 +10,12 @@ metadata:
     "helm.sh/hook": test-success
     "helm.sh/hook-delete-policy": hook-succeeded
 spec:
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  tolerations:
+    - key: aws.amazon.com/neuron
+      operator: Exists
+      effect: NoSchedule
   containers:
     - name: neuron-resource-test
       image: public.ecr.aws/neuron/pytorch-inference-neuronx:2.1.2-neuronx-py310-sdk2.19.1-ubuntu20.04
@@ -18,3 +25,4 @@ spec:
         limits:
           aws.amazon.com/neuron: 1
   restartPolicy: Never
+{{- end }}

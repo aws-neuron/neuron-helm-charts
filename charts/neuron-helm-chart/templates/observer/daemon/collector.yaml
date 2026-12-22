@@ -22,6 +22,10 @@ spec:
   resources:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with .Values.observer.otelDaemonCollector.daemonSetUpdateStrategy }}
+  daemonSetUpdateStrategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   config:
     receivers:
       otlp:
@@ -55,6 +59,17 @@ spec:
               - ["state"]
             metric_name_selectors:
               - "^neuron.device_health$"
+          - dimensions:
+              - ["instance_id", "neuron_device_index", "finding", "recovery_action"]
+              - ["instance_id", "recovery_action"]
+              - ["recovery_action"]
+            metric_name_selectors:
+              - "^neuron.device_finding$"
+          - dimensions:
+              - ["instance_id", "neuron_device_index", "health_state"]
+              - ["health_state"]
+            metric_name_selectors:
+              - "^neuron.device_health_state$"
           - dimensions: [["instance_id", "neuron_device_index"], ["instance_id"]]
             metric_name_selectors:
               - "neuron.device.*"

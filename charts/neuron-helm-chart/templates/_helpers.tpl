@@ -49,6 +49,40 @@ any namespace. lookup returns nothing without a cluster (helm template,
 {{- end -}}
 
 {{/*
+Node IP port of the NeuronObserver API for NPD node health monitoring, or empty when
+NeuronObserver is not found. Monitoring runs wherever NeuronObserver is reachable on the
+node IP: installed by this chart with observer.daemon.hostNetwork (its configured port), or
+running as a DaemonSet labeled app.kubernetes.io/name=neuron-observer (the hostPort of its
+"http" port, or the containerPort with hostNetwork). Otherwise it stays off without failing
+the install. lookup returns nothing without a cluster (helm template, --dry-run=client), so
+there it depends on observer.enabled and observer.daemon.hostNetwork alone.
+*/}}
+{{- define "neuron-node-problem-detector-and-recovery.nodeHealthMonitoring.observerPort" -}}
+{{- if and .Values.observer.enabled .Values.observer.daemon.hostNetwork -}}
+  {{- .Values.observer.daemon.config.daemon.port -}}
+{{- else -}}
+  {{- $port := "" -}}
+  {{- range (lookup "apps/v1" "DaemonSet" "" "").items -}}
+    {{- if and (not $port) (eq (dig "metadata" "labels" "app.kubernetes.io/name" "" .) "neuron-observer") -}}
+      {{- $hostNetwork := dig "spec" "template" "spec" "hostNetwork" false . -}}
+      {{- range .spec.template.spec.containers -}}
+        {{- range (.ports | default list) -}}
+          {{- if and (not $port) (eq (.name | default "") "http") -}}
+            {{- if .hostPort -}}
+              {{- $port = .hostPort -}}
+            {{- else if $hostNetwork -}}
+              {{- $port = .containerPort -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $port -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Create chart name and version as used by the chart label.
 */}}
 {{- define "neuron-helm-chart.chart" -}}
@@ -727,6 +761,17 @@ Validate configuration.
 The shared OTel ServiceAccount is created only in the daemon namespace;
 ServiceAccounts are namespace-scoped, so the collector must share it.
 */}}
+{{- $d := .Values.observer.daemon -}}
+{{- if $d.hostDev.enabled -}}
+  {{- range $d.extraVolumeMounts -}}
+    {{- if eq (clean .mountPath) "/dev" -}}
+      {{- fail "observer.daemon.extraVolumeMounts mounts /dev, which the chart now mounts by default — remove that entry (and its extraVolumes volume) or set observer.daemon.hostDev.enabled=false" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if or (eq (clean $d.terminationMessagePath) "/dev") (hasPrefix "/dev/" (clean $d.terminationMessagePath)) -}}
+    {{- fail "observer.daemon.terminationMessagePath must not be under /dev when observer.daemon.hostDev.enabled is true — /dev is mounted read-only and runc cannot create the kubelet termination-log mountpoint there" -}}
+  {{- end -}}
+{{- end -}}
 {{- $ns := include "neuron-observer-daemon.namespace" . -}}
 {{- if and .Values.observer.daemon.config.export.enabled (ne (include "neuron-observer-otel-daemon.namespace" .) $ns) -}}
   {{- fail "otelDaemonCollector.namespaceOverride must match the daemon namespace — the shared OTel ServiceAccount is created only there" -}}
