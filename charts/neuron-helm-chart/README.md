@@ -69,6 +69,18 @@ helm upgrade --install neuron-helm-chart oci://public.ecr.aws/neuron/neuron-helm
   --set "npd.nodeRecovery.enabled=true"
 ```
 
+#### Node health monitoring
+
+On whenever NeuronObserver is present. NPD reads NeuronObserver device health every 10s and sets the `NeuronMemoryUncorrectableError` node condition to `True` with reason `MemoryUncorrectableError` when a device reports `sram` with a nonzero `sram_ecc_uncorrected` counter, or `hbm` with a nonzero `mem_ecc_unrepairable_uncorrected` counter. The message lists the error categories, the devices for each, and the suggested action, e.g. `[HBM_UNCORRECTABLE_ERROR, SRAM_UNCORRECTABLE_ERROR] HBM_UNCORRECTABLE_ERROR: device 5; SRAM_UNCORRECTABLE_ERROR: device 3. Suggested action: DoNotUse`. The condition is `Unknown` while NeuronObserver is not reachable or a counter cannot be read, unless another device has an uncorrectable error. With node recovery enabled, the Recovery Agent marks the instance unhealthy when this condition is `True`, as it does for `NeuronHealth`; an error reported by both marks the instance unhealthy once.
+
+**Prerequisites**
+- NeuronObserver is installed by this chart with `observer.daemon.hostNetwork=true`, or is already running as a DaemonSet labeled `app.kubernetes.io/name=neuron-observer` with its `http` port on the node IP. Otherwise monitoring stays off and the install does not fail. `helm template` cannot look up an existing NeuronObserver, so there it depends on `observer.enabled` alone.
+
+```
+helm upgrade --install neuron-helm-chart oci://public.ecr.aws/neuron/neuron-helm-chart \
+  --set "observer.enabled=true"
+```
+
 ### Neuron Dynamic Resource Allocation (DRA) Driver
 
 The Neuron DRA Driver is disabled by default.
@@ -153,6 +165,12 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 
 ## Configuration
 
+### Resource test
+
+The `helm test` resource hook requires Neuron hardware and is rendered only when
+Device Plugin is enabled and DRA is disabled. Its fixed inference image runs on
+amd64, so the hook selects amd64 nodes.
+
 ### Global Values
 
 | Parameter | Description | Default |
@@ -165,7 +183,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 |-----------|-------------|---------|
 | `devicePlugin.enabled` | Enable Neuron Device Plugin | `true` |
 | `devicePlugin.image.repository` | Device Plugin image repository | `public.ecr.aws/neuron/neuron-device-plugin` |
-| `devicePlugin.image.tag` | Device Plugin image tag | `2.34.0.0` |
+| `devicePlugin.image.tag` | Device Plugin image tag | `2.34.1.0` |
 | `devicePlugin.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `devicePlugin.nameOverride` | Override component name | `neuron-device-plugin` |
 | `devicePlugin.namespaceOverride` | Override namespace | `kube-system` |
@@ -186,7 +204,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 |-----------|-------------|---------|
 | `scheduler.enabled` | Enable Neuron Scheduler Extension (requires devicePlugin.enabled) | `false` |
 | `scheduler.image.repository` | Scheduler extension image repository | `public.ecr.aws/neuron/neuron-scheduler` |
-| `scheduler.image.tag` | Scheduler extension image tag | `2.34.0.0` |
+| `scheduler.image.tag` | Scheduler extension image tag | `2.34.1.0` |
 | `scheduler.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `scheduler.nameOverride` | Override component name | `neuron-scheduler` |
 | `scheduler.namespaceOverride` | Override namespace | `kube-system` |
@@ -239,6 +257,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 | `npd.serviceAccount.annotations` | Service account annotations | `{}` |
 | `npd.config.name` | ConfigMap name | `node-problem-detector-config` |
 | `npd.config.kernelMonitor` | Kernel monitor configuration JSON | See values.yaml |
+| `npd.config.nodeHealthMonitor` | Node health monitor configuration JSON | See values.yaml |
 | `npd.nodeSelector` | Node selector | `{}` |
 | `npd.tolerations` | Pod tolerations | See values.yaml |
 
@@ -249,7 +268,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 | `npd.nodeProblemDetector.image.repository` | NPD image repository | `registry.k8s.io/node-problem-detector/node-problem-detector` |
 | `npd.nodeProblemDetector.image.tag` | NPD image tag | `v1.37.0` |
 | `npd.nodeProblemDetector.image.pullPolicy` | Image pull policy | `IfNotPresent` |
-| `npd.nodeProblemDetector.resources.limits.cpu` | CPU limit | `10m` |
+| `npd.nodeProblemDetector.resources.limits.cpu` | CPU limit | `25m` |
 | `npd.nodeProblemDetector.resources.limits.memory` | Memory limit | `80Mi` |
 | `npd.nodeProblemDetector.resources.requests.cpu` | CPU request | `10m` |
 | `npd.nodeProblemDetector.resources.requests.memory` | Memory request | `80Mi` |
@@ -262,7 +281,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 | `npd.nodeRecovery.enabled` | Enable node recovery agent | `false` |
 | `npd.nodeRecovery.startupDelaySeconds` | Startup delay in seconds | `60` |
 | `npd.nodeRecovery.image.repository` | Recovery agent image repository | `public.ecr.aws/neuron/neuron-node-recovery` |
-| `npd.nodeRecovery.image.tag` | Recovery agent image tag | `1.14.0` |
+| `npd.nodeRecovery.image.tag` | Recovery agent image tag | `1.14.1-20261218` |
 | `npd.nodeRecovery.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `npd.nodeRecovery.resources.limits.cpu` | CPU limit | `10m` |
 | `npd.nodeRecovery.resources.limits.memory` | Memory limit | `150Mi` |
@@ -276,7 +295,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 |-----------|-------------|---------|
 | `draDriver.enabled` | Enable Neuron DRA Driver (mutually exclusive with devicePlugin and scheduler) | `false` |
 | `draDriver.image.repository` | DRA Driver image repository | `public.ecr.aws/neuron/neuron-dra-driver` |
-| `draDriver.image.tag` | DRA Driver image tag | `1.4.0` |
+| `draDriver.image.tag` | DRA Driver image tag | `1.5.1-20261218` |
 | `draDriver.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `draDriver.nameOverride` | Override component name | `neuron-dra-driver` |
 | `draDriver.namespaceOverride` | Override namespace | `neuron-dra-driver` |
@@ -308,7 +327,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 |-----------|-------------|---------|
 | `ultraserverOperator.enabled` | Enable Neuron UltraServer Operator (requires draDriver.enabled) | `false` |
 | `ultraserverOperator.image.repository` | UltraServer Operator image repository | `public.ecr.aws/neuron/neuron-ultraserver-operator` |
-| `ultraserverOperator.image.tag` | UltraServer Operator image tag | `0.4.0` |
+| `ultraserverOperator.image.tag` | UltraServer Operator image tag | `0.5.1-20261218` |
 | `ultraserverOperator.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `ultraserverOperator.nameOverride` | Override component name | `neuron-ultraserver-operator` |
 | `ultraserverOperator.namespaceOverride` | Override namespace | `neuron-dra-driver` |
@@ -339,6 +358,8 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 | `observer.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `observer.daemon.namespaceOverride` | Override namespace | `neuron-observer` |
 | `observer.daemon.hostNetwork` | Run the daemon in the host network namespace | `true` |
+| `observer.daemon.hostDev.enabled` | Mount the host's `/dev` read-only at `/dev` so Neuron devices loaded after the pod starts are visible | `true` |
+| `observer.daemon.terminationMessagePath` | Container termination message path; must not be under `/dev` while `hostDev.enabled` is true | `/tmp/termination-log` |
 | `observer.daemon.config` | Collection, export, logging, API, and emulation settings | See values.yaml |
 | `observer.daemon.config.daemon.port` | Daemon API and metrics port | `7001` |
 | `observer.daemon.config.export.enabled` | Export daemon metrics through the OTel collector | `false` |
@@ -384,6 +405,7 @@ If the chart created the observer namespace (`observer.namespace.create=true`), 
 | `observer.otel.serviceAccount.annotations` | Service account annotations (e.g. IRSA role ARN) | `{}` |
 | `observer.otelDaemonCollector.namespaceOverride` | OTel collector namespace (must match the daemon namespace) | `neuron-observer` |
 | `observer.otelDaemonCollector.resources` | OTel collector resource requests and limits | See values.yaml |
+| `observer.otelDaemonCollector.daemonSetUpdateStrategy` | OTel collector DaemonSet rollout strategy (empty uses the operator default, one node at a time) | `{}` |
 | `observer.otelDaemonCollector.awsRegion` | AWS region for the daemon collector (required for CloudWatch or AMP) | `""` |
 | `observer.otelDaemonCollector.pipelines.cloudwatch.enabled` | Export daemon metrics to CloudWatch | `false` |
 | `observer.otelDaemonCollector.pipelines.cloudwatch` | CloudWatch namespace, log group/stream, storage resolution, and metric declarations | See values.yaml |

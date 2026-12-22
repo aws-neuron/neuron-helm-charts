@@ -79,6 +79,17 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
+        {{- if include "neuron-node-problem-detector-and-recovery.nodeHealthMonitoring.observerPort" . }}
+        # The node health API listens on the node IP.
+        - name: HOST_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: OBSERVER_PORT
+          value: {{ include "neuron-node-problem-detector-and-recovery.nodeHealthMonitoring.observerPort" . | quote }}
+        - name: NPD_CUSTOM_PLUGIN_MONITOR
+          value: /config/node-health-monitor.json
+        {{- end }}
         volumeMounts:
         - name: log
           mountPath: /var/log
@@ -138,4 +149,10 @@ spec:
           items:
           - key: kernel-monitor.json
             path: kernel-monitor.json
+          {{- if include "neuron-node-problem-detector-and-recovery.nodeHealthMonitoring.observerPort" . }}
+          - key: node-health-monitor.json
+            path: node-health-monitor.json
+          - key: node-health-check.sh
+            path: plugin/node-health-check.sh
+          {{- end }}
 {{- end }}

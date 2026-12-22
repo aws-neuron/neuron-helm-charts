@@ -11,7 +11,7 @@ draDriver:
   image:
     repository: public.ecr.aws/neuron/neuron-dra-driver
     pullPolicy: IfNotPresent
-    tag: "1.4.0"
+    tag: "1.5.1-20261218"
   podSecurityContext: {}
   serviceAccount:
     create: true
@@ -112,7 +112,7 @@ devicePlugin:
   image:
     repository: public.ecr.aws/neuron/neuron-device-plugin
     pullPolicy: IfNotPresent
-    tag: "2.34.0.0"
+    tag: "2.34.1.0"
   podSecurityContext: {}
   serviceAccount:
     create: true
@@ -178,7 +178,7 @@ scheduler:
   image:
     repository: public.ecr.aws/neuron/neuron-scheduler
     pullPolicy: IfNotPresent
-    tag: "2.34.0.0"
+    tag: "2.34.1.0"
   imagePullSecrets: []
   nameOverride: neuron-scheduler
   namespaceOverride: kube-system
@@ -255,7 +255,7 @@ ultraserverOperator:
   image:
     repository: public.ecr.aws/neuron/neuron-ultraserver-operator
     pullPolicy: IfNotPresent
-    tag: "0.4.0"
+    tag: "0.5.1-20261218"
   serviceAccount:
     create: true
     annotations: {}
@@ -307,13 +307,43 @@ npd:
                   "type": "permanent",
                   "condition": "NeuronHealth",
                   "reason": "NeuronHasError_HBM_UNCORRECTABLE_ERROR",
-                  "pattern": ".* NEURON_HW_ERR=HBM_UNCORRECTABLE_ERROR .*"
+                  "pattern": ".* NEURON_HW_ERR=(UNREPAIRABLE_)?HBM_UNCORRECTABLE_ERROR .*"
               },
               {
                   "type": "permanent",
                   "condition": "NeuronHealth",
                   "reason": "NeuronHasError_DMA_ERROR",
                   "pattern": ".* NEURON_HW_ERR=DMA_ERROR .*"
+              }
+          ]
+      }
+    nodeHealthMonitor: |
+      {
+          "plugin": "custom",
+          "pluginConfig": {
+              "invoke_interval": "10s",
+              "timeout": "5s",
+              "max_output_length": 1024,
+              "concurrency": 1,
+              "enable_message_change_based_condition_update": true,
+              "skip_initial_status": true
+          },
+          "source": "node-health-monitor",
+          "metricsReporting": true,
+          "conditions": [
+              {
+                  "type": "NeuronMemoryUncorrectableError",
+                  "reason": "NeuronHasNoError",
+                  "message": "Neuron has no uncorrectable error"
+              }
+          ],
+          "rules": [
+              {
+                  "type": "permanent",
+                  "condition": "NeuronMemoryUncorrectableError",
+                  "reason": "MemoryUncorrectableError",
+                  "path": "/config/plugin/node-health-check.sh",
+                  "timeout": "5s"
               }
           ]
       }
@@ -347,10 +377,12 @@ npd:
         - |
           echo "Starting NPD with periodic FD health check (every 5s)..."
 
-          # Start NPD in background
+          # Start NPD in background. NPD_CUSTOM_PLUGIN_MONITOR is set by the chart when
+          # node health monitoring is active.
           /node-problem-detector \
             --logtostderr \
-            --config.system-log-monitor=/config/kernel-monitor.json 2>&1 &
+            --config.system-log-monitor=/config/kernel-monitor.json \
+            ${NPD_CUSTOM_PLUGIN_MONITOR:+--config.custom-plugin-monitor=$NPD_CUSTOM_PLUGIN_MONITOR} 2>&1 &
 
           NPD_PID=$!
           echo "NPD started with PID: $NPD_PID"
@@ -374,7 +406,7 @@ npd:
           done
     resources:
       limits:
-        cpu: 10m
+        cpu: 25m
         memory: 80Mi
       requests:
         cpu: 10m
@@ -388,7 +420,7 @@ npd:
     image:
       repository: public.ecr.aws/neuron/neuron-node-recovery
       pullPolicy: IfNotPresent
-      tag: "1.14.0"
+      tag: "1.14.1-20261218"
     resources:
       limits:
         cpu: 10m
@@ -400,6 +432,7 @@ npd:
       - NeuronHasError_DMA_ERROR
       - NeuronHasError_HBM_UNCORRECTABLE_ERROR
       - NeuronHasError_NC_UNCORRECTABLE_ERROR
+      - MemoryUncorrectableError
     extraEnvs:
       - name: AWS_STS_REGIONAL_ENDPOINTS
         value: "regional"
@@ -464,6 +497,17 @@ observer:
         maxUnavailable: 1
     # Size of the in-memory /tmp used by the health check.
     tmpSizeLimit: 64Mi
+    # Bind-mount the host's /dev at /dev. A privileged container otherwise gets
+    # a copy of /dev taken at container start, so a pod that starts while the
+    # neuron module is unloaded never sees /dev/neuronN and every health check
+    # fails. The mount is read-only and exposes the same device nodes, kept
+    # current. Disable it if you already mount /dev through
+    # extraVolumes/extraVolumeMounts.
+    hostDev:
+      enabled: true
+    # Kubelet bind-mounts the termination message file into the container, so
+    # it must not be under the read-only /dev mount.
+    terminationMessagePath: /tmp/termination-log
     # Required for EFA metrics.
     hostNetwork: true
     podAnnotations: {}
@@ -555,6 +599,10 @@ observer:
       limits:
         cpu: 500m
         memory: 256Mi
+    # Rollout strategy for the collector DaemonSet. Empty keeps the OTel operator
+    # default (maxUnavailable: 1, one node at a time), which is slow on large clusters.
+    # e.g. {type: RollingUpdate, rollingUpdate: {maxUnavailable: "50%"}}
+    daemonSetUpdateStrategy: {}
     awsRegion: "" # required for cloudwatch/amp, e.g. us-west-2
     pipelines:
       cloudwatch:
